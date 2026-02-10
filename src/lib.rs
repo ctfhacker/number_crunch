@@ -1,5 +1,7 @@
+#![allow(dead_code)]
+
 use rand::{SeedableRng, prelude::SliceRandom};
-use std::fmt::Write;
+use std::fmt::Display;
 
 const GRID_SIZE: usize = 3;
 const TOTAL_SIZE: usize = GRID_SIZE * GRID_SIZE;
@@ -20,10 +22,10 @@ enum Card {
 
 #[derive(Debug, PartialEq, PartialOrd)]
 enum GameAction {
-    MoveLeft(Card),
-    MoveRight(Card),
-    MoveUp(Card),
-    MoveDown(Card),
+    Left(Card),
+    Right(Card),
+    Up(Card),
+    Down(Card),
 }
 
 #[derive(Debug, PartialEq, PartialOrd)]
@@ -97,58 +99,40 @@ impl State {
                 && let Some(left_card) = self.board.get(left_index)
                 && card > left_card
             {
-                results.push(GameAction::MoveLeft(*card));
+                results.push(GameAction::Left(*card));
             }
 
             if let Some(right_index) = get_right_index(index)
                 && let Some(right_card) = self.board.get(right_index)
                 && card > right_card
             {
-                results.push(GameAction::MoveRight(*card));
+                results.push(GameAction::Right(*card));
             }
 
             if let Some(up_index) = get_up_index(index)
                 && let Some(up_card) = self.board.get(up_index)
                 && card > up_card
             {
-                results.push(GameAction::MoveUp(*card));
+                results.push(GameAction::Up(*card));
             }
 
             if let Some(down_index) = get_down_index(index)
                 && let Some(down_card) = self.board.get(down_index)
                 && card > down_card
             {
-                results.push(GameAction::MoveDown(*card));
+                results.push(GameAction::Down(*card));
             }
         }
 
         results
     }
 
-    fn to_string(&self) -> String {
-        let mut result = String::new();
-
-        for cards in self.board.chunks(GRID_SIZE) {
-            for card in cards {
-                if *card == Card::Empty {
-                    write!(result, " X");
-                } else {
-                    write!(result, "{:2}", *card as usize);
-                };
-            }
-            writeln!(result);
-        }
-
-        result
-    }
-
     fn get_index_of_card(&self, card: Card) -> Option<usize> {
         self.board
             .iter()
             .enumerate()
-            .filter(|(_index, curr_card)| card == **curr_card)
-            .next()
-            .and_then(|(index, _card)| Some(index))
+            .find(|(_index, curr_card)| card == **curr_card)
+            .map(|(index, _card)| index)
     }
 
     fn get_card_with_left_mut(&mut self, card: Card) -> Result<CardWithNeighbors<'_>, GameError> {
@@ -170,7 +154,7 @@ impl State {
         }
 
         // Cannot
-        return Err(GameError::NoLeftCardFound(card));
+        Err(GameError::NoLeftCardFound(card))
     }
 
     fn get_card_with_right_mut(&mut self, card: Card) -> Result<CardWithNeighbors<'_>, GameError> {
@@ -235,10 +219,27 @@ impl State {
 
     fn apply_command(&mut self, command: GameAction) -> Result<(), GameError> {
         match command {
-            GameAction::MoveLeft(card) => self.move_card_left(card),
-            GameAction::MoveRight(card) => self.move_card_right(card),
+            GameAction::Left(card) => self.move_card_left(card),
+            GameAction::Right(card) => self.move_card_right(card),
             _ => todo!(),
         }
+    }
+}
+
+impl Display for State {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> Result<(), std::fmt::Error> {
+        for cards in self.board.chunks(GRID_SIZE) {
+            for card in cards {
+                if *card == Card::Empty {
+                    write!(f, " X")?;
+                } else {
+                    write!(f, "{:2}", *card as usize)?;
+                };
+            }
+            writeln!(f)?
+        }
+
+        Ok(())
     }
 }
 
@@ -279,7 +280,7 @@ fn get_down_index(index: usize) -> Option<usize> {
 }
 
 fn is_left_edge(index: usize) -> bool {
-    index % GRID_SIZE == 0
+    index.is_multiple_of(GRID_SIZE)
 }
 
 fn is_right_edge(index: usize) -> bool {
@@ -302,7 +303,7 @@ mod test {
     #[test]
     fn test_create_deck() {
         let state = State::from_seed(SEED);
-        println!("{}", state.to_string());
+        println!("{}", state);
 
         #[rustfmt::skip]
         let expected = concat!(
@@ -310,25 +311,25 @@ mod test {
             " 3 1 8\n",
             " 7 2 5\n",
         );
-        assert_eq!(state.to_string(), expected);
+        assert_eq!(format!("{state}"), expected);
 
         let actions = state.get_actions();
 
         assert_eq!(
             actions,
             vec![
-                GameAction::MoveRight(Card::Six),
-                GameAction::MoveDown(Card::Six),
-                GameAction::MoveDown(Card::Four),
-                GameAction::MoveLeft(Card::Nine),
-                GameAction::MoveDown(Card::Nine),
-                GameAction::MoveRight(Card::Three),
-                GameAction::MoveLeft(Card::Eight),
-                GameAction::MoveDown(Card::Eight),
-                GameAction::MoveRight(Card::Seven),
-                GameAction::MoveUp(Card::Seven),
-                GameAction::MoveUp(Card::Two),
-                GameAction::MoveLeft(Card::Five)
+                GameAction::Right(Card::Six),
+                GameAction::Down(Card::Six),
+                GameAction::Down(Card::Four),
+                GameAction::Left(Card::Nine),
+                GameAction::Down(Card::Nine),
+                GameAction::Right(Card::Three),
+                GameAction::Left(Card::Eight),
+                GameAction::Down(Card::Eight),
+                GameAction::Right(Card::Seven),
+                GameAction::Up(Card::Seven),
+                GameAction::Up(Card::Two),
+                GameAction::Left(Card::Five)
             ]
         );
     }
@@ -350,7 +351,7 @@ mod test {
             " 3 1 8\n",
             " 7 2 5\n",
         );
-        assert_eq!(state.to_string(), expected);
+        assert_eq!(format!("{state}"), expected);
     }
 
     #[test]
@@ -375,6 +376,6 @@ mod test {
             " X 3 8\n",
             " 7 2 5\n",
         );
-        assert_eq!(state.to_string(), expected);
+        assert_eq!(format!("{state}"), expected);
     }
 }
