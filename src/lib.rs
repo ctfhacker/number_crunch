@@ -1,10 +1,12 @@
-use rand::{RngExt, SeedableRng};
+use rand::{SeedableRng, prelude::SliceRandom};
+use std::fmt::Write;
 
 const GRID_SIZE: usize = 3;
 const TOTAL_SIZE: usize = GRID_SIZE * GRID_SIZE;
 
 #[derive(Debug, Copy, Clone, PartialEq, PartialOrd)]
 enum Card {
+    Empty,
     One,
     Two,
     Three,
@@ -24,9 +26,19 @@ enum GameAction {
     MoveDown(Card),
 }
 
+#[derive(Debug, PartialEq, PartialOrd)]
 enum GameError {
     NotFoundInGrid(Card),
-    CannotMoveLeft(Card),
+    NoLeftCardFound(Card),
+    InvalidMoveToLeft(Card),
+}
+
+struct CardWithNeighbors<'a> {
+    current: Option<&'a mut Card>,
+    left: Option<&'a mut Card>,
+    right: Option<&'a mut Card>,
+    up: Option<&'a mut Card>,
+    down: Option<&'a mut Card>,
 }
 
 #[derive(Debug)]
@@ -50,12 +62,7 @@ impl State {
 
         // Shuffle the deck
         let mut rng = rand::rng();
-
-        for _ in 0..GRID_SIZE * 10 {
-            let x = rng.random_range(..GRID_SIZE);
-            let y = rng.random_range(..GRID_SIZE);
-            cards.swap(x, y);
-        }
+        cards.shuffle(&mut rng);
 
         Self { board: cards }
     }
@@ -75,12 +82,7 @@ impl State {
 
         // Shuffle the deck
         let mut rng = rand::rngs::SmallRng::seed_from_u64(seed);
-
-        for _ in 0..GRID_SIZE * 100 {
-            let x = rng.random_range(..TOTAL_SIZE);
-            let y = rng.random_range(..TOTAL_SIZE);
-            cards.swap(x, y);
-        }
+        cards.shuffle(&mut rng);
 
         Self { board: cards }
     }
@@ -121,39 +123,72 @@ impl State {
         results
     }
 
-    fn print(&self) {
+    fn to_string(&self) -> String {
+        let mut result = String::new();
+
         for cards in self.board.chunks(GRID_SIZE) {
             for card in cards {
-                print!("{:2}", *card as usize + 1);
+                if *card == Card::Empty {
+                    write!(result, " X");
+                } else {
+                    write!(result, "{:2}", *card as usize);
+                };
             }
-            println!();
+            writeln!(result);
         }
+
+        result
     }
 
     fn get_index_of_card(&self, card: Card) -> Option<usize> {
         self.board
             .iter()
             .enumerate()
-            .filter(|(index, curr_card)| card == **curr_card)
+            .filter(|(_index, curr_card)| card == **curr_card)
             .next()
-            .and_then(|(index, _)| Some(index))
+            .and_then(|(index, _card)| Some(index))
     }
 
-    fn move_card_left(&mut self, card: Card) -> Result<(), GameError> {
+    fn get_card_with_left_mut(&mut self, card: Card) -> Result<CardWithNeighbors<'_>, GameError> {
         let Some(index) = self.get_index_of_card(card) else {
             return Err(GameError::NotFoundInGrid(card));
         };
 
         // If this card can move left, move it
         if let Some(left_index) = get_left_index(index)
-            && let Some(left_card) = self.board.get_mut(left_index)
+            && let Ok([left, current]) = self.board.get_disjoint_mut([left_index, index])
         {
-            *left_card = card;
-            return Ok(());
+            return Ok(CardWithNeighbors {
+                current: Some(current),
+                left: Some(left),
+                right: None,
+                up: None,
+                down: None,
+            });
+        }
+
+        // Cannot
+        return Err(GameError::NoLeftCardFound(card));
+    }
+
+    fn move_card_left(&mut self, card: Card) -> Result<(), GameError> {
+        let CardWithNeighbors {
+            current: Some(current),
+            left: Some(left),
+            ..
+        } = self.get_card_with_left_mut(card)?
+        else {
+            return Err(GameError::NoLeftCardFound(card));
         };
 
-        // Card cannot move left
-        return Err(GameError::CannotMoveLeft(card));
+        // Game rules state that a lower number cannot overtake a higher one
+        if *current < *left {
+            return Err(GameError::InvalidMoveToLeft(card));
+        }
+
+        *left = card;
+        *current = Card::Empty;
+        Ok(())
     }
 
     fn apply_command(&mut self, command: GameAction) -> Result<(), GameError> {
@@ -213,55 +248,65 @@ fn is_top_edge(index: usize) -> bool {
 }
 
 fn is_bottom_edge(index: usize) -> bool {
-    (TOTAL_SIZE - GRID_SIZE..GRID_SIZE).contains(&index)
+    (TOTAL_SIZE - GRID_SIZE..TOTAL_SIZE).contains(&index)
 }
 
 #[cfg(test)]
 mod test {
-    use super::{Card, GameAction, State};
+    use super::{Card, GameAction, GameError, State};
+    const SEED: u64 = 1234;
 
     #[test]
     fn test_create_deck() {
-        let state = State::from_seed(12345);
-        state.print();
+        let state = State::from_seed(SEED);
+        println!("{}", state.to_string());
 
         #[rustfmt::skip]
-        assert_eq!(
-            state.board,
-            [ Card::Four, Card::Three, Card::Two,
-              Card::One,  Card::Seven, Card::Six,
-              Card::Five, Card::Eight, Card::Nine
-            ]
+        let expected = concat!(
+            " 6 4 9\n",
+            " 3 1 8\n",
+            " 7 2 5\n",
         );
+        assert_eq!(state.to_string(), expected);
 
         let actions = state.get_actions();
 
-        #[rustfmt::skip]
         assert_eq!(
             actions,
             vec![
-                // Four
-                GameAction::MoveRight(Card::Four),
+                GameAction::MoveRight(Card::Six),
+                GameAction::MoveDown(Card::Six),
                 GameAction::MoveDown(Card::Four),
-                // Three
+                GameAction::MoveLeft(Card::Nine),
+                GameAction::MoveDown(Card::Nine),
                 GameAction::MoveRight(Card::Three),
-                // Two cannot move
-                // One cannot move
-                // Seven
-                GameAction::MoveLeft(Card::Seven),
+                GameAction::MoveLeft(Card::Eight),
+                GameAction::MoveDown(Card::Eight),
                 GameAction::MoveRight(Card::Seven),
                 GameAction::MoveUp(Card::Seven),
-                // Six
-                GameAction::MoveUp(Card::Six),
-                // Five
-                GameAction::MoveUp(Card::Five),
-                // Eight
-                GameAction::MoveLeft(Card::Eight),
-                GameAction::MoveUp(Card::Eight),
-                // Nine
-                GameAction::MoveLeft(Card::Nine),
-                GameAction::MoveUp(Card::Nine),
+                GameAction::MoveUp(Card::Two),
+                GameAction::MoveLeft(Card::Five)
             ]
         );
+    }
+
+    #[test]
+    fn test_action_move_left() {
+        let mut state = State::from_seed(SEED);
+
+        assert_eq!(
+            state.move_card_left(Card::One),
+            Err(GameError::InvalidMoveToLeft(Card::One))
+        );
+
+        assert_eq!(state.move_card_left(Card::Nine), Ok(()));
+
+        #[rustfmt::skip]
+        let expected = concat!(
+            " 6 9 X\n",
+            " 3 1 8\n",
+            " 7 2 5\n",
+        );
+        assert_eq!(state.to_string(), expected);
     }
 }
