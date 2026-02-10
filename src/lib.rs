@@ -7,7 +7,7 @@ const GRID_SIZE: usize = 3;
 const TOTAL_SIZE: usize = GRID_SIZE * GRID_SIZE;
 
 #[derive(Debug, Copy, Clone, PartialEq, PartialOrd)]
-enum Card {
+pub enum Card {
     Empty,
     One,
     Two,
@@ -21,7 +21,7 @@ enum Card {
 }
 
 #[derive(Debug, PartialEq, PartialOrd)]
-enum GameAction {
+pub enum GameAction {
     Left(Card),
     Right(Card),
     Up(Card),
@@ -29,7 +29,7 @@ enum GameAction {
 }
 
 #[derive(Debug, PartialEq, PartialOrd)]
-enum GameError {
+pub enum GameError {
     NotFoundInGrid(Card),
     NoLeftCardFound(Card),
     NoRightCardFound(Card),
@@ -41,7 +41,7 @@ enum GameError {
     InvalidMoveToDown(Card),
 }
 
-struct CardWithNeighbors<'a> {
+pub struct CardWithNeighbors<'a> {
     current: Option<&'a mut Card>,
     left: Option<&'a mut Card>,
     right: Option<&'a mut Card>,
@@ -50,12 +50,18 @@ struct CardWithNeighbors<'a> {
 }
 
 #[derive(Debug)]
-struct State {
-    board: [Card; TOTAL_SIZE],
+pub struct State {
+    pub board: [Card; TOTAL_SIZE],
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl State {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let mut cards = [
             Card::One,
             Card::Two,
@@ -75,7 +81,7 @@ impl State {
         Self { board: cards }
     }
 
-    fn from_seed(seed: u64) -> Self {
+    pub fn from_seed(seed: u64) -> Self {
         let mut cards = [
             Card::One,
             Card::Two,
@@ -95,7 +101,7 @@ impl State {
         Self { board: cards }
     }
 
-    fn get_actions(&self) -> Vec<GameAction> {
+    pub fn get_actions(&self) -> Vec<GameAction> {
         let mut results = Vec::new();
 
         for (index, card) in self.board.iter().enumerate() {
@@ -301,7 +307,7 @@ impl State {
         Ok(())
     }
 
-    fn apply_command(&mut self, command: GameAction) -> Result<(), GameError> {
+    pub fn apply_command(&mut self, command: GameAction) -> Result<(), GameError> {
         match command {
             GameAction::Left(card) => self.move_card_left(card),
             GameAction::Right(card) => self.move_card_right(card),
