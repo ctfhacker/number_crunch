@@ -33,8 +33,10 @@ enum GameError {
     NotFoundInGrid(Card),
     NoLeftCardFound(Card),
     NoRightCardFound(Card),
+    NoUpCardFound(Card),
     InvalidMoveToLeft(Card),
     InvalidMoveToRight(Card),
+    InvalidMoveToUp(Card),
 }
 
 struct CardWithNeighbors<'a> {
@@ -177,6 +179,26 @@ impl State {
         Err(GameError::NoRightCardFound(card))
     }
 
+    fn get_card_with_up_mut(&mut self, card: Card) -> Result<CardWithNeighbors<'_>, GameError> {
+        let Some(index) = self.get_index_of_card(card) else {
+            return Err(GameError::NotFoundInGrid(card));
+        };
+
+        if let Some(up_index) = get_up_index(index)
+            && let Ok([current, up]) = self.board.get_disjoint_mut([index, up_index])
+        {
+            return Ok(CardWithNeighbors {
+                current: Some(current),
+                left: None,
+                right: None,
+                up: Some(up),
+                down: None,
+            });
+        }
+
+        Err(GameError::NoUpCardFound(card))
+    }
+
     fn move_card_left(&mut self, card: Card) -> Result<(), GameError> {
         let CardWithNeighbors {
             current: Some(current),
@@ -213,6 +235,26 @@ impl State {
         }
 
         *right = card;
+        *current = Card::Empty;
+        Ok(())
+    }
+
+    fn move_card_up(&mut self, card: Card) -> Result<(), GameError> {
+        let CardWithNeighbors {
+            current: Some(current),
+            up: Some(up),
+            ..
+        } = self.get_card_with_up_mut(card)?
+        else {
+            return Err(GameError::NoUpCardFound(card));
+        };
+
+        // Game rules state that a lower number cannot overtake a higher one
+        if *current < *up {
+            return Err(GameError::InvalidMoveToUp(card));
+        }
+
+        *up = card;
         *current = Card::Empty;
         Ok(())
     }
@@ -377,5 +419,52 @@ mod test {
             " 7 2 5\n",
         );
         assert_eq!(format!("{state}"), expected);
+    }
+
+    #[test]
+    fn test_action_move_up() {
+        let mut state = State::from_seed(SEED);
+
+        #[rustfmt::skip]
+        let expected = concat!(
+            " 6 4 9\n",
+            " 3 1 8\n",
+            " 7 2 5\n",
+        );
+        assert_eq!(format!("{state}"), expected);
+
+        assert_eq!(
+            state.move_card_up(Card::Nine),
+            Err(GameError::NoUpCardFound(Card::Nine))
+        );
+
+        assert_eq!(
+            state.move_card_up(Card::One),
+            Err(GameError::InvalidMoveToUp(Card::One))
+        );
+
+        assert_eq!(state.move_card_up(Card::Seven), Ok(()));
+
+        #[rustfmt::skip]
+        let expected = concat!(
+            " 6 4 9\n",
+            " 7 1 8\n",
+            " X 2 5\n",
+        );
+        assert_eq!(format!("{state}"), expected);
+
+        assert_eq!(state.move_card_up(Card::Seven), Ok(()));
+        #[rustfmt::skip]
+        let expected = concat!(
+            " 7 4 9\n",
+            " X 1 8\n",
+            " X 2 5\n",
+        );
+        assert_eq!(format!("{state}"), expected);
+
+        assert_eq!(
+            state.move_card_up(Card::Seven),
+            Err(GameError::NoUpCardFound(Card::Seven))
+        );
     }
 }
