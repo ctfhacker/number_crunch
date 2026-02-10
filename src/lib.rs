@@ -30,7 +30,9 @@ enum GameAction {
 enum GameError {
     NotFoundInGrid(Card),
     NoLeftCardFound(Card),
+    NoRightCardFound(Card),
     InvalidMoveToLeft(Card),
+    InvalidMoveToRight(Card),
 }
 
 struct CardWithNeighbors<'a> {
@@ -171,6 +173,26 @@ impl State {
         return Err(GameError::NoLeftCardFound(card));
     }
 
+    fn get_card_with_right_mut(&mut self, card: Card) -> Result<CardWithNeighbors<'_>, GameError> {
+        let Some(index) = self.get_index_of_card(card) else {
+            return Err(GameError::NotFoundInGrid(card));
+        };
+
+        if let Some(right_index) = get_right_index(index)
+            && let Ok([current, right]) = self.board.get_disjoint_mut([index, right_index])
+        {
+            return Ok(CardWithNeighbors {
+                current: Some(current),
+                left: None,
+                right: Some(right),
+                up: None,
+                down: None,
+            });
+        }
+
+        Err(GameError::NoRightCardFound(card))
+    }
+
     fn move_card_left(&mut self, card: Card) -> Result<(), GameError> {
         let CardWithNeighbors {
             current: Some(current),
@@ -191,9 +213,30 @@ impl State {
         Ok(())
     }
 
+    fn move_card_right(&mut self, card: Card) -> Result<(), GameError> {
+        let CardWithNeighbors {
+            current: Some(current),
+            right: Some(right),
+            ..
+        } = self.get_card_with_right_mut(card)?
+        else {
+            return Err(GameError::NoRightCardFound(card));
+        };
+
+        // Game rules state that a lower number cannot overtake a higher one
+        if *current < *right {
+            return Err(GameError::InvalidMoveToRight(card));
+        }
+
+        *right = card;
+        *current = Card::Empty;
+        Ok(())
+    }
+
     fn apply_command(&mut self, command: GameAction) -> Result<(), GameError> {
         match command {
             GameAction::MoveLeft(card) => self.move_card_left(card),
+            GameAction::MoveRight(card) => self.move_card_right(card),
             _ => todo!(),
         }
     }
@@ -305,6 +348,31 @@ mod test {
         let expected = concat!(
             " 6 9 X\n",
             " 3 1 8\n",
+            " 7 2 5\n",
+        );
+        assert_eq!(state.to_string(), expected);
+    }
+
+    #[test]
+    fn test_action_move_right() {
+        let mut state = State::from_seed(SEED);
+
+        assert_eq!(
+            state.move_card_right(Card::Nine),
+            Err(GameError::NoRightCardFound(Card::Nine))
+        );
+
+        assert_eq!(
+            state.move_card_right(Card::One),
+            Err(GameError::InvalidMoveToRight(Card::One))
+        );
+
+        assert_eq!(state.move_card_right(Card::Three), Ok(()));
+
+        #[rustfmt::skip]
+        let expected = concat!(
+            " 6 4 9\n",
+            " X 3 8\n",
             " 7 2 5\n",
         );
         assert_eq!(state.to_string(), expected);
